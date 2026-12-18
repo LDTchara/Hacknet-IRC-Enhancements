@@ -17,7 +17,7 @@ This feature is extracted from [TAXCore](https://github.com/Dsl114514/TAXCore)'s
 
 - **鼠标滚轮翻页** — 逐条滚动 IRC 聊天记录，与 TAXCore 方向一致
 - **Home / End 键** — 快速跳到最老 / 最新消息
-- **负 Delay 时间戳修复** — `Delay="-99"` 不再显示未来时间（KF 优先、独立备选）
+- **负 Delay 时间戳修复** — `Delay="-99"` 不再显示未来时间（全局 KF 的 IRC 修复禁用/失败时由本模组补上；扩展 KF 在场时完全由扩展 KF 决定）
 - **日志裁剪** — 超过 10,000 条时自动裁剪最早的部分，防止文件无限增长
 - **兼容性** — 检测 TAXCore（跳过翻页）和 KF（跳过时间戳修复）
 
@@ -46,7 +46,7 @@ This feature is extracted from [TAXCore](https://github.com/Dsl114514/TAXCore)'s
 
 ## 兼容性 / Compatibility
 
-- **KernelFix (KF)** — 同时加载时 IRC 时间戳修复由 KF 接管（KF 有配置开关），本模组跳过
+- **KernelFix (KF)** — 全局 KF 的 IRC 修复为 Active 时跳过本模组修复，Disabled/Failed 时由本模组接管；检测到扩展版 KF 时不启用本模组的时间戳修复，交由扩展版 KF 按自身配置决定
 - **TAXCore** — 同时加载时翻页由 TAXCore 接管，本模组只保留时间戳修复（TAXCore 不含此修复）
 - 两个依赖均为 `SoftDependency`，缺失不影响加载
 

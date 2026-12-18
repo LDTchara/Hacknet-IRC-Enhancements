@@ -12,26 +12,78 @@ namespace HacknetIRCEnhancements
 {
     /// <summary>
     /// HacknetIRCEnhancements 入口
-    /// SoftDependency 确保 KF 和 TAXCore 先加载，运行时检测它们各自的 GUID
+    /// SoftDependency 让全局版 KF、扩展版 KF（同目录时）和 TAXCore 优先加载；
+    /// 运行时检测 KF 版本及其 IRC 修复状态
     /// </summary>
     [BepInPlugin(ModGUID, ModName, ModVer)]
     [BepInDependency("com.LDTchara.KernelFix", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("com.LDTchara.KernelFix.Extension", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.TAXCore.Dsl", BepInDependency.DependencyFlags.SoftDependency)]
     public class HacknetIRCEnhancements : HacknetPlugin
     {
         public const string ModGUID = "com.LDTchara.IRCEnhancements";
         public const string ModName = "HacknetIRCEnhancements";
-        public const string ModVer = "1.0.2";
+        public const string ModVer = "1.0.3";
+        internal const string KernelFixGUID = "com.LDTchara.KernelFix";
+        internal const string KernelFixExtensionGUID = "com.LDTchara.KernelFix.Extension";
 
         internal static bool IsTAXCoreLoaded =>
             HacknetChainloader.Instance?.Plugins?.ContainsKey("com.TAXCore.Dsl") == true;
-        internal static bool IsKFLoaded =>
-            HacknetChainloader.Instance?.Plugins?.ContainsKey("com.LDTchara.KernelFix") == true;
+
+        internal static bool IsKFExtensionLoaded =>
+            HacknetChainloader.Instance?.Plugins?.ContainsKey(KernelFixExtensionGUID) == true;
+
+        internal static bool IsKFGlobalLoaded =>
+            HacknetChainloader.Instance?.Plugins?.ContainsKey(KernelFixGUID) == true;
+
+        /// <summary>
+        /// 扩展版 KF 在会话内拥有决定权；没有扩展版时，全局版 KF 的 IRC 修复处于
+        /// Disabled/Failed 以外状态（包括旧版无状态 API 的 Unknown）时由 KF 处理。
+        /// </summary>
+        internal static bool KernelFixOwnsTimestampFix()
+        {
+            var plugins = HacknetChainloader.Instance?.Plugins;
+            if (plugins == null) return false;
+
+            // 扩展版 KF 加载时完全交给它决定，本模组不应用自己的时间戳修复。
+            if (plugins.ContainsKey(KernelFixExtensionGUID))
+                return true;
+
+            if (!plugins.TryGetValue(KernelFixGUID, out var info))
+                return false;
+            if (info?.Instance == null)
+                return true;
+
+            string state = GetGlobalFeatureState(info.Instance, "IRCDelayFix");
+            return state != "Disabled" && state != "Failed";
+        }
+
+        private static string GetGlobalFeatureState(object instance, string featureId)
+        {
+            try
+            {
+                const BindingFlags flags = BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance;
+                MethodInfo method = instance.GetType().GetMethod("GetFeatureState", flags);
+                if (method == null) return "Unknown";
+
+                object target = method.IsStatic ? null : instance;
+                object result = method.Invoke(target, new object[] { featureId });
+                return result?.ToString() ?? "Unknown";
+            }
+            catch
+            {
+                return "Unknown";
+            }
+        }
 
         public override bool Load()
         {
-            if (IsKFLoaded)
-                Log.LogInfo("KF detected — IRCEnhancements will skip timestamp fix");
+            if (IsKFExtensionLoaded)
+                Log.LogInfo("KF extension detected — timestamp fix deferred to KF extension");
+            else if (IsKFGlobalLoaded)
+                Log.LogInfo(KernelFixOwnsTimestampFix()
+                    ? "KF global IRC fix active — IRCEnhancements will skip timestamp fix"
+                    : "KF global IRC fix inactive — IRCEnhancements will apply timestamp fix");
             if (IsTAXCoreLoaded)
                 Log.LogInfo("TAXCore detected — IRCEnhancements will skip Paging Patch");
             HarmonyInstance.PatchAll();
@@ -59,8 +111,8 @@ namespace HacknetIRCEnhancements
         [HarmonyPatch(typeof(SAAddIRCMessage), "Trigger")]
         private static bool FixBackdate(SAAddIRCMessage __instance, object os_obj)
         {
-            // KF 有同名修复和配置开关，让 KF 处理
-            if (HacknetIRCEnhancements.IsKFLoaded) return true;
+            // 扩展版 KF 在场时完全让位；否则全局版 IRC 修复非 Active 时由本模组接管。
+            if (HacknetIRCEnhancements.KernelFixOwnsTimestampFix()) return true;
             // 非负 Delay 或接近 0 的 Delay 不需要修正
             if (__instance.Delay >= 0f || Math.Abs(__instance.Delay) < 0.001f)
                 return true;
